@@ -82,7 +82,7 @@ func TestExecute_PrepareRunsOnceAcrossRetries(t *testing.T) {
 	store := memory.New()
 
 	cmd := newPreparingCommand(store)
-	if err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
+	if _, err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
 		t.Fatalf("execute with retry: %v", err)
 	}
 
@@ -105,7 +105,7 @@ func TestExecute_PrepareLeavesCallerCommandPristine(t *testing.T) {
 	store := memory.New()
 
 	cmd := newPreparingCommand(store)
-	if err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
+	if _, err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 	if cmd.token != "" {
@@ -123,7 +123,7 @@ func TestExecute_PrepareErrorAbortsBeforeAnything(t *testing.T) {
 	cmd := newPreparingCommand(store)
 	cmd.prepareErr = boom
 
-	err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3))
+	_, err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3))
 	if !errors.Is(err, command.ErrPrepareFailed) {
 		t.Fatalf("expected ErrPrepareFailed, got %v", err)
 	}
@@ -154,7 +154,7 @@ func TestExecute_PrepareCanRejectOutright(t *testing.T) {
 	cmd := newPreparingCommand(store)
 	cmd.prepareErr = &command.DecisionError{Err: fmt.Errorf("%w: %q", errUsernameTaken, "alice")}
 
-	err := command.Execute(ctx, store, cmd)
+	_, err := command.Execute(ctx, store, cmd)
 	if !errors.Is(err, command.ErrCommandRejected) {
 		t.Fatalf("expected ErrCommandRejected, got %v", err)
 	}
@@ -176,7 +176,7 @@ func TestExecute_WithoutPrepareIsUnchanged(t *testing.T) {
 	store := memory.New()
 
 	cmd := newConflictOnce(store)
-	if err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
+	if _, err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 	if cmd.state.attempts != 2 {
@@ -251,7 +251,7 @@ func TestDispatch_PrepareSeesDecodedPayload(t *testing.T) {
 	store := memory.New()
 	recorder := &dispatchRecorder{}
 
-	err := newDispatchRegistry(store, recorder).Dispatch(ctx, "signUpPreparing", []byte(`{"username":"alice"}`))
+	_, err := newDispatchRegistry(store, recorder).Dispatch(ctx, "signUpPreparing", []byte(`{"username":"alice"}`))
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestDispatch_PrepareRunsAfterValidation(t *testing.T) {
 	store := memory.New()
 	recorder := &dispatchRecorder{}
 
-	err := newDispatchRegistry(store, recorder).Dispatch(ctx, "signUpPreparing", []byte(`{}`))
+	_, err := newDispatchRegistry(store, recorder).Dispatch(ctx, "signUpPreparing", []byte(`{}`))
 	if !errors.Is(err, command.ErrValidationFailed) {
 		t.Fatalf("expected ErrValidationFailed, got %v", err)
 	}
@@ -288,7 +288,7 @@ func TestDispatch_InjectorErrorAborts(t *testing.T) {
 		command.WithInjector(func(any) error { return boom }),
 	)
 
-	err := registry.Dispatch(ctx, "signUpPreparing", []byte(`{"username":"alice"}`))
+	_, err := registry.Dispatch(ctx, "signUpPreparing", []byte(`{"username":"alice"}`))
 	if !errors.Is(err, boom) {
 		t.Fatalf("expected the injector error, got %v", err)
 	}

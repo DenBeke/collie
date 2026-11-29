@@ -206,21 +206,22 @@ func WithInjector(inject func(command any) error) Option {
 // Errors are classifiable with errors.Is: an unknown name matches
 // [ErrUnknownCommand], a payload that fails to decode matches
 // [ErrInvalidPayload], a failed validation matches [ErrValidationFailed], and
-// Execute's errors pass through as documented there.
-func (registry *Registry) Dispatch(ctx context.Context, name string, payload []byte) error {
+// Execute's errors pass through as documented there. It returns the events
+// [Execute] appended.
+func (registry *Registry) Dispatch(ctx context.Context, name string, payload []byte) ([]collie.Event, error) {
 	newCommand, ok := registry.factories[name]
 	if !ok {
-		return fmt.Errorf("command %q: %w", name, ErrUnknownCommand)
+		return nil, fmt.Errorf("command %q: %w", name, ErrUnknownCommand)
 	}
 	command := newCommand()
 	err := registry.inject(name, command)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(payload) > 0 {
 		err = json.Unmarshal(payload, command)
 		if err != nil {
-			return fmt.Errorf("command %q: %w: %w", name, ErrInvalidPayload, err)
+			return nil, fmt.Errorf("command %q: %w: %w", name, ErrInvalidPayload, err)
 		}
 	}
 	return registry.validateAndExecute(ctx, name, command)
@@ -240,12 +241,13 @@ func (registry *Registry) Dispatch(ctx context.Context, name string, payload []b
 //
 // The command need not be registered: the registry is a name table for the wire,
 // and this call has no name to look up. Errors classify as they do for Dispatch,
-// with the command's Go type name standing in for the dispatched name.
-func (registry *Registry) Execute(ctx context.Context, cmd Command) error {
+// with the command's Go type name standing in for the dispatched name. It
+// returns the events [Execute] appended.
+func (registry *Registry) Execute(ctx context.Context, cmd Command) ([]collie.Event, error) {
 	name := commandName(cmd)
 	err := registry.inject(name, cmd)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return registry.validateAndExecute(ctx, name, cmd)
 }
@@ -271,17 +273,17 @@ func (registry *Registry) inject(name string, command Command) error {
 // first, the command's own semantics second — and hands the survivor to
 // [Execute]. Both refusals wrap ErrValidationFailed, so a transport maps them to
 // one status without caring which layer spoke.
-func (registry *Registry) validateAndExecute(ctx context.Context, name string, command Command, options ...ExecuteOption) error {
+func (registry *Registry) validateAndExecute(ctx context.Context, name string, command Command, options ...ExecuteOption) ([]collie.Event, error) {
 	if registry.validator != nil {
 		err := registry.validator(command)
 		if err != nil {
-			return fmt.Errorf("command %q: %w: %w", name, ErrValidationFailed, err)
+			return nil, fmt.Errorf("command %q: %w: %w", name, ErrValidationFailed, err)
 		}
 	}
 	if validator, ok := command.(Validator); ok {
 		err := validator.Validate()
 		if err != nil {
-			return fmt.Errorf("command %q: %w: %w", name, ErrValidationFailed, err)
+			return nil, fmt.Errorf("command %q: %w: %w", name, ErrValidationFailed, err)
 		}
 	}
 	// Concat rather than append: appending onto the registry's own slice could

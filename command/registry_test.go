@@ -65,8 +65,12 @@ func TestDispatch_RoutesByTypeName(t *testing.T) {
 	store := memory.New()
 	registry := command.NewRegistry(store, command.WithCommands(&signUp{}))
 
-	if err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
+	events, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`))
+	if err != nil {
 		t.Fatalf("dispatch: %v", err)
+	}
+	if len(events) != 1 || events[0].Type != "UserSignedUp" {
+		t.Fatalf("expected the appended UserSignedUp event back, got %v", events)
 	}
 	if got := usersNamed(t, store, "alice"); got != 1 {
 		t.Fatalf("expected 1 alice signup, got %d", got)
@@ -75,7 +79,7 @@ func TestDispatch_RoutesByTypeName(t *testing.T) {
 
 func TestDispatch_UnknownCommand(t *testing.T) {
 	registry := command.NewRegistry(memory.New())
-	err := registry.Dispatch(context.Background(), "Nope", nil)
+	_, err := registry.Dispatch(context.Background(), "Nope", nil)
 	if !errors.Is(err, command.ErrUnknownCommand) {
 		t.Fatalf("expected ErrUnknownCommand, got %v", err)
 	}
@@ -86,7 +90,7 @@ func TestDispatch_UnknownCommand(t *testing.T) {
 
 func TestDispatch_InvalidPayload(t *testing.T) {
 	registry := command.NewRegistry(memory.New(), command.WithCommands(&signUp{}))
-	err := registry.Dispatch(context.Background(), "signUp", []byte(`{not json`))
+	_, err := registry.Dispatch(context.Background(), "signUp", []byte(`{not json`))
 	if !errors.Is(err, command.ErrInvalidPayload) {
 		t.Fatalf("expected ErrInvalidPayload, got %v", err)
 	}
@@ -108,7 +112,7 @@ func TestDispatch_ValidationFailed(t *testing.T) {
 	store := memory.New()
 	registry := command.NewRegistry(store, command.WithCommands(&validatedSignUp{}))
 
-	err := registry.Dispatch(context.Background(), "validatedSignUp", []byte(`{}`))
+	_, err := registry.Dispatch(context.Background(), "validatedSignUp", []byte(`{}`))
 	if !errors.Is(err, command.ErrValidationFailed) {
 		t.Fatalf("expected ErrValidationFailed, got %v", err)
 	}
@@ -120,7 +124,7 @@ func TestDispatch_ValidationFailed(t *testing.T) {
 	}
 
 	// A valid payload passes validation and executes.
-	if err := registry.Dispatch(context.Background(), "validatedSignUp", []byte(`{"username":"alice"}`)); err != nil {
+	if _, err := registry.Dispatch(context.Background(), "validatedSignUp", []byte(`{"username":"alice"}`)); err != nil {
 		t.Fatalf("expected valid dispatch to succeed, got %v", err)
 	}
 }
@@ -142,7 +146,7 @@ func TestDispatch_RegistryWideValidator(t *testing.T) {
 		command.WithCommands(&signUp{}),
 	)
 
-	err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"al"}`))
+	_, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"al"}`))
 	if !errors.Is(err, command.ErrValidationFailed) {
 		t.Fatalf("expected ErrValidationFailed, got %v", err)
 	}
@@ -153,7 +157,7 @@ func TestDispatch_RegistryWideValidator(t *testing.T) {
 		t.Fatalf("expected no events after failed validation, got %d", got)
 	}
 
-	if err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
+	if _, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
 		t.Fatalf("expected valid dispatch to succeed, got %v", err)
 	}
 }
@@ -170,7 +174,7 @@ func TestDispatch_RegistryValidatorRunsBeforeCommandValidate(t *testing.T) {
 	)
 
 	// Both layers would reject the empty username; the registry-wide error wins.
-	err := registry.Dispatch(ctx, "validatedSignUp", []byte(`{}`))
+	_, err := registry.Dispatch(ctx, "validatedSignUp", []byte(`{}`))
 	if !errors.Is(err, registryRejects) {
 		t.Fatalf("expected the registry-wide validator to run first, got %v", err)
 	}
@@ -186,10 +190,10 @@ func TestDispatch_DomainRejectionClassifies(t *testing.T) {
 	store := memory.New()
 	registry := command.NewRegistry(store, command.WithCommands(&signUp{}))
 
-	if err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
+	if _, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
 		t.Fatalf("first dispatch: %v", err)
 	}
-	err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`))
+	_, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`))
 	if !errors.Is(err, command.ErrCommandRejected) {
 		t.Fatalf("expected ErrCommandRejected, got %v", err)
 	}
@@ -216,9 +220,12 @@ func TestExecute_TypedCommand(t *testing.T) {
 		command.WithCommands(&touchCounter{}),
 	)
 
-	err := registry.Execute(ctx, &validatedSignUp{signUp: signUp{Username: "alice"}})
+	events, err := registry.Execute(ctx, &validatedSignUp{signUp: signUp{Username: "alice"}})
 	if err != nil {
 		t.Fatalf("execute: %v", err)
+	}
+	if len(events) != 1 || events[0].Type != "UserSignedUp" {
+		t.Fatalf("expected the appended UserSignedUp event back, got %v", events)
 	}
 	if got := usersNamed(t, store, "alice"); got != 1 {
 		t.Fatalf("expected 1 alice signup, got %d", got)
@@ -226,7 +233,7 @@ func TestExecute_TypedCommand(t *testing.T) {
 
 	// A domain refusal classifies exactly as it does through Dispatch, with the
 	// message the command wrote for its caller.
-	err = registry.Execute(ctx, &validatedSignUp{signUp: signUp{Username: "alice"}})
+	_, err = registry.Execute(ctx, &validatedSignUp{signUp: signUp{Username: "alice"}})
 	if !errors.Is(err, command.ErrCommandRejected) {
 		t.Fatalf("expected ErrCommandRejected, got %v", err)
 	}
@@ -235,17 +242,17 @@ func TestExecute_TypedCommand(t *testing.T) {
 	}
 
 	// Both validation layers still run, registry-wide one first.
-	err = registry.Execute(ctx, &validatedSignUp{signUp: signUp{Username: "a"}})
+	_, err = registry.Execute(ctx, &validatedSignUp{signUp: signUp{Username: "a"}})
 	if !errors.Is(err, command.ErrValidationFailed) || !errors.Is(err, errTooShort) {
 		t.Fatalf("expected the registry-wide validator to reject, got %v", err)
 	}
-	err = registry.Execute(ctx, &validatedSignUp{})
+	_, err = registry.Execute(ctx, &validatedSignUp{})
 	if !errors.Is(err, command.ErrValidationFailed) || !strings.Contains(err.Error(), "username is required") {
 		t.Fatalf("expected the command's own Validate to reject, got %v", err)
 	}
 
 	// The snapshot store is injected here too, so a cached command works.
-	err = registry.Execute(ctx, &touchCounter{ID: "x"})
+	_, err = registry.Execute(ctx, &touchCounter{ID: "x"})
 	if err != nil {
 		t.Fatalf("execute touchCounter: %v", err)
 	}
@@ -256,10 +263,10 @@ func TestDispatch_FreshPerCall(t *testing.T) {
 	store := memory.New()
 	registry := command.NewRegistry(store, command.WithCommands(&signUp{}))
 
-	if err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
+	if _, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
 		t.Fatalf("dispatch alice: %v", err)
 	}
-	if err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"bob"}`)); err != nil {
+	if _, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"bob"}`)); err != nil {
 		t.Fatalf("dispatch bob: %v", err)
 	}
 	// Each dispatch decoded its own payload into a fresh command — no leakage.
@@ -277,14 +284,14 @@ func TestDispatch_InjectsSnapshotStore(t *testing.T) {
 		command.WithSnapshotStore(memory.NewSnapshotStore()),
 		command.WithCommands(&needsSnapshotStore{}),
 	)
-	if err := registry.Dispatch(ctx, "needsSnapshotStore", nil); err != nil {
+	if _, err := registry.Dispatch(ctx, "needsSnapshotStore", nil); err != nil {
 		t.Fatalf("dispatch with injected store: %v", err)
 	}
 }
 
 func TestDispatch_NoInjectionWhenStoreMissing(t *testing.T) {
 	registry := command.NewRegistry(memory.New(), command.WithCommands(&needsSnapshotStore{}))
-	err := registry.Dispatch(context.Background(), "needsSnapshotStore", nil)
+	_, err := registry.Dispatch(context.Background(), "needsSnapshotStore", nil)
 	if err == nil || !strings.Contains(err.Error(), "not injected") {
 		t.Fatalf("expected 'not injected' error, got %v", err)
 	}
@@ -360,7 +367,7 @@ func TestDispatch_CachedCommandEndToEnd(t *testing.T) {
 	)
 
 	for dispatch := 0; dispatch < 3; dispatch++ {
-		if err := registry.Dispatch(ctx, "touchCounter", []byte(`{"id":"x"}`)); err != nil {
+		if _, err := registry.Dispatch(ctx, "touchCounter", []byte(`{"id":"x"}`)); err != nil {
 			t.Fatalf("dispatch %d: %v", dispatch, err)
 		}
 	}

@@ -203,7 +203,16 @@ func WithBackoff(backoff func(ctx context.Context, attempt int)) ExecuteOption {
 // errors.Is(err, ErrCommandRejected)) with the domain message unchanged. If
 // Decide returns no events, Execute is a no-op. A command that declares no
 // projections appends unconditionally.
-func Execute(ctx context.Context, store collie.Store, command Command, options ...ExecuteOption) error {
+//
+// Execute returns the events it appended: those of the attempt that succeeded,
+// or nil on a no-op and on every error. Use them to answer the caller with
+// something the command decided, such as a generated id or the next invoice
+// number. They are the events as Decide returned them, before the store's
+// middleware: no actor or cause, attachments still in the data, and nothing
+// encrypted, so do not log them. They have no sequence number, and Read may
+// not show them yet (see [collie.Store]). State that also reads them from the
+// log would apply them twice.
+func Execute(ctx context.Context, store collie.Store, command Command, options ...ExecuteOption) ([]collie.Event, error) {
 	config := executeConfig{maxAttempts: 1}
 	for _, option := range options {
 		option(&config)
@@ -217,7 +226,7 @@ func Execute(ctx context.Context, store collie.Store, command Command, options .
 	if prepares && authorizes {
 		err := authorizeBeforePrepare(ctx, store, command)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 
@@ -228,7 +237,7 @@ func Execute(ctx context.Context, store collie.Store, command Command, options .
 	if _, ok := command.(Preparer); ok {
 		prepared := commandForAttempt(command)
 		if err := prepared.(Preparer).Prepare(ctx); err != nil {
-			return fmt.Errorf("%w: %w", ErrPrepareFailed, err)
+			return nil, fmt.Errorf("%w: %w", ErrPrepareFailed, err)
 		}
 		command = prepared
 	}
@@ -238,14 +247,14 @@ func Execute(ctx context.Context, store collie.Store, command Command, options .
 
 		projections, err := cmd.Projections(ctx)
 		if err != nil {
-			return fmt.Errorf("could not build projections: %w", err)
+			return nil, fmt.Errorf("could not build projections: %w", err)
 		}
 
 		var condition *collie.AppendCondition
 		if len(projections) > 0 {
 			built, err := collie.BuildDecisionModel(ctx, store, projections...)
 			if err != nil {
-				return fmt.Errorf("could not build decision model: %w", err)
+				return nil, fmt.Errorf("could not build decision model: %w", err)
 			}
 			condition = built
 		}
@@ -256,7 +265,7 @@ func Execute(ctx context.Context, store collie.Store, command Command, options .
 			err := authorizer.Authorize(ctx)
 			if err != nil {
 				// No retry: re-reading the log cannot turn a denial into a yes.
-				return &AccessError{Err: err}
+				return nil, &AccessError{Err: err}
 			}
 		}
 
@@ -264,18 +273,18 @@ func Execute(ctx context.Context, store collie.Store, command Command, options .
 		if err != nil {
 			// A DecisionError keeps the domain message byte-identical while marking
 			// the error as a business-rule rejection (ErrCommandRejected).
-			return &DecisionError{Err: err}
+			return nil, &DecisionError{Err: err}
 		}
 		if len(events) == 0 {
-			return nil
+			return nil, nil
 		}
 
 		err = store.Append(ctx, events, condition)
 		if err == nil {
-			return nil
+			return events, nil
 		}
 		if !errors.Is(err, collie.ErrAppendConditionViolated) || attempt >= config.maxAttempts {
-			return fmt.Errorf("could not append events: %w", err)
+			return nil, fmt.Errorf("could not append events: %w", err)
 		}
 		if config.backoff != nil {
 			config.backoff(ctx, attempt)

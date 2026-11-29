@@ -90,7 +90,7 @@ func TestDispatch_DeniedAccessClassifies(t *testing.T) {
 	state := &authorizeState{}
 	deny := fmt.Errorf("%w: student %q", errNotYours, "s2")
 
-	err := newAuthorizingRegistry(store, state, deny).Dispatch(ctx, "authorizing", nil)
+	_, err := newAuthorizingRegistry(store, state, deny).Dispatch(ctx, "authorizing", nil)
 	if !errors.Is(err, command.ErrAccessDenied) {
 		t.Fatalf("expected ErrAccessDenied, got %v", err)
 	}
@@ -122,7 +122,7 @@ func TestDispatch_AuthorizedProceedsToDecide(t *testing.T) {
 	store := memory.New()
 	state := &authorizeState{}
 
-	err := newAuthorizingRegistry(store, state, nil).Dispatch(ctx, "authorizing", nil)
+	_, err := newAuthorizingRegistry(store, state, nil).Dispatch(ctx, "authorizing", nil)
 	if err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestRegistryExecute_Authorizes(t *testing.T) {
 	state := &authorizeState{}
 	registry := newAuthorizingRegistry(store, state, errNotYours)
 
-	err := registry.Execute(ctx, &authorizingCommand{store: store, state: state, deny: errNotYours})
+	_, err := registry.Execute(ctx, &authorizingCommand{store: store, state: state, deny: errNotYours})
 	if !errors.Is(err, command.ErrAccessDenied) {
 		t.Fatalf("expected ErrAccessDenied, got %v", err)
 	}
@@ -165,7 +165,7 @@ func TestDispatch_WithoutAuthorizeIsUnchanged(t *testing.T) {
 	store := memory.New()
 
 	registry := command.NewRegistry(store, command.WithCommands(&signUp{}))
-	if err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
+	if _, err := registry.Dispatch(ctx, "signUp", []byte(`{"username":"alice"}`)); err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
 	if count := usersNamed(t, store, "alice"); count != 1 {
@@ -186,7 +186,7 @@ func TestExecute_AuthorizeRunsOnEveryAttempt(t *testing.T) {
 	state := &authorizeState{}
 
 	cmd := &authorizingCommand{store: store, state: state, conflict: true}
-	if err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
+	if _, err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3)); err != nil {
 		t.Fatalf("execute with retry: %v", err)
 	}
 	if state.decided != 2 {
@@ -259,7 +259,7 @@ func TestExecute_DeniedBeforePrepare(t *testing.T) {
 	state := &gateState{}
 	deny := fmt.Errorf("%w: student %q", errNotYours, "s2")
 
-	err := command.Execute(ctx, store, &gatedCommand{state: state, deny: deny})
+	_, err := command.Execute(ctx, store, &gatedCommand{state: state, deny: deny})
 	if !errors.Is(err, command.ErrAccessDenied) {
 		t.Fatalf("expected ErrAccessDenied, got %v", err)
 	}
@@ -285,7 +285,7 @@ func TestExecute_GateRunsBeforePrepareAndAgainInTheLoop(t *testing.T) {
 	store := memory.New()
 	state := &gateState{}
 
-	err := command.Execute(ctx, store, &gatedCommand{state: state})
+	_, err := command.Execute(ctx, store, &gatedCommand{state: state})
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -310,7 +310,7 @@ func TestRegistryExecute_KeepsTheGate(t *testing.T) {
 	state := &gateState{}
 
 	registry := command.NewRegistry(store)
-	err := registry.Execute(ctx, &gatedCommand{state: state, deny: errNotYours})
+	_, err := registry.Execute(ctx, &gatedCommand{state: state, deny: errNotYours})
 	if !errors.Is(err, command.ErrAccessDenied) {
 		t.Fatalf("expected ErrAccessDenied, got %v", err)
 	}

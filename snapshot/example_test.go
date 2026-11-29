@@ -106,7 +106,7 @@ func ExampleNewProjection() {
 	snapshots := memory.NewSnapshotStore()
 
 	subscribe := func(student, course string) {
-		err := command.Execute(ctx, store, &SubscribeStudentToCourse{
+		_, err := command.Execute(ctx, store, &SubscribeStudentToCourse{
 			StudentID: student,
 			CourseID:  course,
 			snapshots: snapshots,

@@ -84,7 +84,7 @@ func ExampleRegistry_storedProjection() {
 
 	// Four bookings into a room that holds three.
 	for booking := 1; booking <= 4; booking++ {
-		err := registry.Dispatch(ctx, "ReserveSeat", []byte(`{"room":"R1"}`))
+		_, err := registry.Dispatch(ctx, "ReserveSeat", []byte(`{"room":"R1"}`))
 		fmt.Printf("booking %d: %v\n", booking, err)
 	}
 
@@ -102,10 +102,10 @@ func ExampleExecute() {
 	ctx := context.Background()
 	store := memory.New()
 
-	err := command.Execute(ctx, store, &signUpExample{Username: "alice"}, command.WithMaxAttempts(3))
+	_, err := command.Execute(ctx, store, &signUpExample{Username: "alice"}, command.WithMaxAttempts(3))
 	fmt.Println("first signup:", err)
 
-	err = command.Execute(ctx, store, &signUpExample{Username: "alice"}, command.WithMaxAttempts(3))
+	_, err = command.Execute(ctx, store, &signUpExample{Username: "alice"}, command.WithMaxAttempts(3))
 	fmt.Println("second signup:", err)
 
 	// Output:
@@ -218,7 +218,7 @@ func ExampleExecute_prepare() {
 	}
 
 	cmd := &quoteShipping{Order: "o1", store: store, pricing: pricing, attempts: &attemptCounter{}}
-	err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3))
+	_, err := command.Execute(ctx, store, cmd, command.WithMaxAttempts(3))
 
 	fmt.Println("error:", err)
 	fmt.Println("attempts:", cmd.attempts.n)
@@ -271,7 +271,8 @@ func ExampleRegistry_errorTaxonomy() {
 		{"ReserveSeat", `{"room":"R1"}`},
 		{"ReserveSeat", `{"room":"R1"}`}, // room holds three
 	} {
-		fmt.Println(classify(registry.Dispatch(ctx, dispatch.name, []byte(dispatch.payload))))
+		_, err := registry.Dispatch(ctx, dispatch.name, []byte(dispatch.payload))
+		fmt.Println(classify(err))
 	}
 
 	// Output:

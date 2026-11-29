@@ -26,8 +26,9 @@ const readBatchSize = 1000
 // CommandExecutor runs the commands a reactor returns. *[command.Registry]
 // satisfies it, so a reaction passes the same dependency injection, validation
 // and retry policy as a write arriving over HTTP, and classifies errors alike.
+// The runner does not use the events it returns.
 type CommandExecutor interface {
-	Execute(ctx context.Context, cmd command.Command) error
+	Execute(ctx context.Context, cmd command.Command) ([]collie.Event, error)
 }
 
 var _ CommandExecutor = (*command.Registry)(nil)
@@ -288,7 +289,7 @@ func (r *Runner) deliver(ctx context.Context, reg *registration, event collie.Se
 	}
 
 	for _, cmd := range commands {
-		err := r.commands.Execute(ctx, cmd)
+		_, err := r.commands.Execute(ctx, cmd)
 		switch {
 		case err == nil:
 		case errors.Is(err, command.ErrCommandRejected):

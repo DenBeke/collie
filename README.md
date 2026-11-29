@@ -124,11 +124,12 @@ func (c *SignUp) Decide(context.Context) ([]collie.Event, error) {
 	return []collie.Event{event}, nil
 }
 
-err := command.Execute(ctx, store, &SignUp{Username: "alice"}, command.WithMaxAttempts(3))
+events, err := command.Execute(ctx, store, &SignUp{Username: "alice"}, command.WithMaxAttempts(3))
 ```
 
 - `Execute` builds the decision model, calls `Decide` and appends with the condition. On a conflict it starts again with a fresh copy of the command. Retrying is opt-in through `WithMaxAttempts`.
 - `Projections` and `Decide` run once per attempt, so they must have no side effects. I/O, clocks and generated ids belong in the optional `Prepare` method, which runs once.
+- `Execute` returns the events it appended, so the caller can answer with something the command decided, such as the next invoice number. They have no sequence number.
 - An error from `Decide` is a business refusal: `errors.Is(err, command.ErrCommandRejected)`.
 - `command.Registry` dispatches commands by name from a JSON payload, for an HTTP handler or a queue consumer.
 

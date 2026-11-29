@@ -42,11 +42,11 @@ type executor struct {
 	err      error
 }
 
-func (e *executor) Execute(_ context.Context, cmd command.Command) error {
+func (e *executor) Execute(_ context.Context, cmd command.Command) ([]collie.Event, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.executed = append(e.executed, cmd)
-	return e.err
+	return nil, e.err
 }
 
 func (e *executor) count() int {
@@ -303,13 +303,14 @@ type appender struct {
 	calls int
 }
 
-func (a *appender) Execute(ctx context.Context, _ command.Command) error {
+func (a *appender) Execute(ctx context.Context, _ command.Command) ([]collie.Event, error) {
 	a.calls++
 	event, err := collie.NewEvent("Reacted", nil, collie.NewTags("id", "reacted"))
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return a.store.Append(ctx, []collie.Event{event}, nil)
+	events := []collie.Event{event}
+	return events, a.store.Append(ctx, events, nil)
 }
 
 // TestRunnerAppendsWhileReading pins the shape of a pass: the events are read
