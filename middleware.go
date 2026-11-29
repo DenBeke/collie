@@ -4,9 +4,13 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"maps"
+	"slices"
 )
 
-// AppendMiddleware transforms events before they are persisted.
+// AppendMiddleware transforms events before they are persisted. It may write
+// into the event's Metadata and Tags, which are the store's own copies. Data is
+// shared with the caller: replace it with a new slice, never write into it.
 type AppendMiddleware func(ctx context.Context, e *Event) error
 
 // ReadMiddleware transforms events after they are read from the store.
@@ -46,10 +50,14 @@ func NewMiddlewareStore(store Store, opts ...MiddlewareOption) *MiddlewareStore 
 
 // Append runs append middleware on each event, then delegates to the inner store.
 func (s *MiddlewareStore) Append(ctx context.Context, events []Event, condition *AppendCondition) error {
-	// Clone events so middleware mutations don't affect the caller's slice.
+	// The middleware works on copies, so the caller's events stay as they were
+	// and can be appended again. Metadata and Tags are cloned because middleware
+	// writes into them. Data is not: it can be large, and middleware replaces it.
 	processed := make([]Event, len(events))
 	copy(processed, events)
 	for i := range processed {
+		processed[i].Metadata = maps.Clone(processed[i].Metadata)
+		processed[i].Tags = slices.Clone(processed[i].Tags)
 		for _, m := range s.append {
 			if err := m(ctx, &processed[i]); err != nil {
 				return fmt.Errorf("append middleware: %w", err)

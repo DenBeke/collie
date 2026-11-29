@@ -96,6 +96,48 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	}
 }
 
+func TestAppendLeavesTheCallersEventAlone(t *testing.T) {
+	att := attachments.NewAttachmentMiddleware(attachments.NewMemoryBlobStore())
+	raw := memory.New()
+	store := collie.NewMiddlewareStore(raw, collie.WithAppendMiddleware(att.OnAppend))
+	ctx := context.Background()
+
+	type Doc struct {
+		FileName string `json:"fileName"`
+		Content  []byte `json:"content"`
+	}
+	e, err := collie.NewEvent("DocumentUploaded", Doc{FileName: "report.pdf", Content: []byte("big-binary-data")}, nil,
+		attachments.WithAttachments("content"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := []collie.Event{e}
+
+	// Appending the same event twice must move the attachment out both times.
+	for range 2 {
+		if err := store.Append(ctx, events, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := events[0].Metadata[attachments.MappingMetadataKey]; ok {
+			t.Fatal("the caller's event got the blob mapping")
+		}
+		if events[0].Metadata[attachments.FieldsMetadataKey] != "content" {
+			t.Fatalf("the caller's event lost its attachment declaration: %v", events[0].Metadata)
+		}
+	}
+
+	stored := collectEvents(t, raw)
+	if len(stored) != 2 {
+		t.Fatalf("expected 2 events, got %d", len(stored))
+	}
+	for _, s := range stored {
+		if contains(string(s.Data), "content") {
+			t.Fatalf("attachment stored inline: %s", s.Data)
+		}
+	}
+}
+
 func TestAttachmentNotStoredInline(t *testing.T) {
 	blobs := attachments.NewMemoryBlobStore()
 	att := attachments.NewAttachmentMiddleware(blobs)
