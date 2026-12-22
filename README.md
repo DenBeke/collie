@@ -95,7 +95,7 @@ If two requests claim `alice` at the same moment, both pass step 2, one append s
 
 **The log.** Every event in the log has a sequence number. A reader that has read up to a position has seen every matching event at or before it, so a single `uint64` says how far a projection or a condition has come.
 
-`Store` is the event store interface: `Read` and `Append`. The `memory` and `postgres` packages implement it.
+`Store` is the event store interface: `Read` and `Append`. The `memory`, `postgres` and `filestore` packages implement it.
 
 ## Commands
 
@@ -193,6 +193,17 @@ To guarantee the consistency without losing performance, there are a couple of t
 - **Every item in an append condition needs at least a type and a tag**, or `Append` returns `ErrUnkeyableCondition`. The memory store applies the same rule, so a test catches it.
 
 `pgstore.WithGlobalLock()` lifts both limitations, at the price of appends running one at a time and thus being a lot slower. See [`postgres/README.md`](postgres/README.md).
+
+## A local file
+
+For one process and a log of up to a few million events, the file store needs no database. It keeps the events in one file of newline-delimited JSON, one event per line, that `grep` and `jq` can read:
+
+```go
+store, err := filestore.Open("events.ndjson") // "github.com/DenBeke/collie/filestore"
+defer store.Close()
+```
+
+It reads the whole file when it opens, to build an index in memory, so opening takes longer as the log grows: about 5 seconds for 2 million events. See [`filestore/README.md`](filestore/README.md).
 
 ## Optional packages
 
