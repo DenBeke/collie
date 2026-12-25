@@ -1,0 +1,73 @@
+package server_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/DenBeke/collie/internal/server"
+)
+
+func TestConfigFromEnv(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want server.Config
+		// wantError is a part of the error message, or empty for no error.
+		wantError string
+	}{
+		{
+			name: "postgres",
+			env:  map[string]string{"DATABASE_URL": "postgres://collie:secret@localhost/collie"},
+			want: server.Config{Address: "127.0.0.1:8080", DatabaseURL: "postgres://collie:secret@localhost/collie"},
+		},
+		{
+			name: "file, and another address",
+			env:  map[string]string{"DATABASE_URL": "file:events.ndjson", "SERVER_ADDRESS": ":9000"},
+			want: server.Config{Address: ":9000", DatabaseURL: "file:events.ndjson"},
+		},
+		{
+			name: "memory",
+			env:  map[string]string{"DATABASE_URL": "memory:"},
+			want: server.Config{Address: "127.0.0.1:8080", DatabaseURL: "memory:"},
+		},
+		{name: "nothing set", env: nil, wantError: "DATABASE_URL is not set"},
+		{name: "no scheme", env: map[string]string{"DATABASE_URL": "events.ndjson"}, wantError: "has no scheme"},
+		{name: "unknown scheme", env: map[string]string{"DATABASE_URL": "sqlite:events.db"}, wantError: `unknown scheme "sqlite"`},
+		{name: "file without a path", env: map[string]string{"DATABASE_URL": "file:"}, wantError: "names no file"},
+		{name: "memory with a path", env: map[string]string{"DATABASE_URL": "memory:events"}, wantError: `just "memory:"`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// Start from a clean slate, whatever the machine running the tests
+			// has set.
+			t.Setenv("SERVER_ADDRESS", "")
+			t.Setenv("DATABASE_URL", "")
+			for name, value := range test.env {
+				t.Setenv(name, value)
+			}
+
+			config, err := server.ConfigFromEnv()
+			if test.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), test.wantError) {
+					t.Fatalf("error is %v, want it to mention %q", err, test.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if config != test.want {
+				t.Errorf("config is %+v, want %+v", config, test.want)
+			}
+		})
+	}
+}
+
+// A mistyped PostgreSQL URL still holds the password, and the error is logged.
+func TestConfigFromEnv_ErrorHidesTheURL(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgre://collie:secret@localhost/collie")
+	_, err := server.ConfigFromEnv()
+	if err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("error is %v", err)
+	}
+}
