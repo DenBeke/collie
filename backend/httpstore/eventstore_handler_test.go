@@ -20,7 +20,7 @@ import (
 
 func serve(t *testing.T, store collie.Store, opts ...httpstore.HandlerOption) string {
 	t.Helper()
-	server := httptest.NewServer(httpstore.NewEventHandler(store, opts...))
+	server := httptest.NewServer(httpstore.NewEventStoreHandler(store, opts...))
 	t.Cleanup(server.Close)
 	return server.URL
 }
@@ -63,13 +63,13 @@ const courseC1 = `[{"types":["StudentEnrolled"],"tags":[{"key":"course","value":
 func TestHandler_AppendReadHead(t *testing.T) {
 	url := serve(t, memory.New())
 
-	do(t, "GET", url+"/v1/events/head", "").want(t, 200, `{"head":0}`+"\n")
-	do(t, "POST", url+"/v1/events/read", `{}`).want(t, 200, `{"end":true}`+"\n")
+	do(t, "GET", url+"/v1/eventstore/head", "").want(t, 200, `{"head":0}`+"\n")
+	do(t, "POST", url+"/v1/eventstore/read", `{}`).want(t, 200, `{"end":true}`+"\n")
 
-	do(t, "POST", url+"/v1/events/append", `{"events":[`+enrolled+`,{"type":"CourseDefined"}]}`).want(t, 204, "")
-	do(t, "GET", url+"/v1/events/head", "").want(t, 200, `{"head":2}`+"\n")
+	do(t, "POST", url+"/v1/eventstore/append", `{"events":[`+enrolled+`,{"type":"CourseDefined"}]}`).want(t, 204, "")
+	do(t, "GET", url+"/v1/eventstore/head", "").want(t, 200, `{"head":2}`+"\n")
 
-	read := do(t, "POST", url+"/v1/events/read", `{}`)
+	read := do(t, "POST", url+"/v1/eventstore/read", `{}`)
 	if read.status != 200 || read.contentType != "application/x-ndjson" {
 		t.Fatalf("read is %d %s", read.status, read.contentType)
 	}
@@ -89,27 +89,27 @@ func TestHandler_AppendReadHead(t *testing.T) {
 	}
 
 	// A query and a position narrow the read.
-	read = do(t, "POST", url+"/v1/events/read", `{"query":`+courseC1+`}`)
+	read = do(t, "POST", url+"/v1/eventstore/read", `{"query":`+courseC1+`}`)
 	if strings.Count(read.body, "\n") != 2 || !strings.Contains(read.body, `"seq":1,`) {
 		t.Errorf("read of the course is\n%s", read.body)
 	}
-	do(t, "POST", url+"/v1/events/read", `{"query":`+courseC1+`,"after":1}`).want(t, 200, `{"end":true}`+"\n")
+	do(t, "POST", url+"/v1/eventstore/read", `{"query":`+courseC1+`,"after":1}`).want(t, 200, `{"end":true}`+"\n")
 }
 
 func TestHandler_AppendCondition(t *testing.T) {
 	url := serve(t, memory.New())
 	conditional := `{"events":[` + enrolled + `],"condition":{"query":` + courseC1 + `,"after":0}}`
 
-	do(t, "POST", url+"/v1/events/append", conditional).want(t, 204, "")
-	do(t, "POST", url+"/v1/events/append", conditional).want(t, 409,
+	do(t, "POST", url+"/v1/eventstore/append", conditional).want(t, 204, "")
+	do(t, "POST", url+"/v1/eventstore/append", conditional).want(t, 409,
 		`{"error":{"code":"condition_violated","message":"append condition violated"}}`+"\n")
 
-	unkeyable := do(t, "POST", url+"/v1/events/append", `{"events":[`+enrolled+`],"condition":{"query":[],"after":0}}`)
+	unkeyable := do(t, "POST", url+"/v1/eventstore/append", `{"events":[`+enrolled+`],"condition":{"query":[],"after":0}}`)
 	if unkeyable.status != 422 || !strings.HasPrefix(unkeyable.body, `{"error":{"code":"unkeyable_condition","message":"`) {
 		t.Errorf("response is %d\n%s", unkeyable.status, unkeyable.body)
 	}
 
-	do(t, "GET", url+"/v1/events/head", "").want(t, 200, `{"head":1}`+"\n")
+	do(t, "GET", url+"/v1/eventstore/head", "").want(t, 200, `{"head":1}`+"\n")
 }
 
 func TestHandler_BadRequest(t *testing.T) {
@@ -119,11 +119,11 @@ func TestHandler_BadRequest(t *testing.T) {
 		name, path, body string
 		status           int
 	}{
-		{"not JSON", "/v1/events/append", `{"events":`, 400},
+		{"not JSON", "/v1/eventstore/append", `{"events":`, 400},
 		// A condition under another name must not become an append without one.
-		{"unknown field", "/v1/events/append", `{"events":[` + enrolled + `],"conditions":{"query":` + courseC1 + `,"after":0}}`, 400},
-		{"too large", "/v1/events/append", `{"events":[{"type":"Large","data":"` + strings.Repeat("x", 400) + `"}]}`, 413},
-		{"unknown field in a read", "/v1/events/read", `{"aftr":3}`, 400},
+		{"unknown field", "/v1/eventstore/append", `{"events":[` + enrolled + `],"conditions":{"query":` + courseC1 + `,"after":0}}`, 400},
+		{"too large", "/v1/eventstore/append", `{"events":[{"type":"Large","data":"` + strings.Repeat("x", 400) + `"}]}`, 413},
+		{"unknown field in a read", "/v1/eventstore/read", `{"aftr":3}`, 400},
 	}
 	for _, request := range requests {
 		got := do(t, "POST", url+request.path, request.body)
@@ -132,7 +132,7 @@ func TestHandler_BadRequest(t *testing.T) {
 		}
 	}
 
-	do(t, "GET", url+"/v1/events/head", "").want(t, 200, `{"head":0}`+"\n")
+	do(t, "GET", url+"/v1/eventstore/head", "").want(t, 200, `{"head":0}`+"\n")
 }
 
 // brokenStore is a store that fails: Read with before, the iteration with
@@ -167,16 +167,16 @@ func TestHandler_StoreFails(t *testing.T) {
 
 	// Before the response has started, the status says it.
 	url := serve(t, brokenStore{before: gone, onAppend: gone})
-	do(t, "GET", url+"/v1/events/head", "").want(t, 500, internal)
-	do(t, "POST", url+"/v1/events/read", `{}`).want(t, 500, internal)
-	do(t, "POST", url+"/v1/events/append", `{"events":[`+enrolled+`]}`).want(t, 500, internal)
+	do(t, "GET", url+"/v1/eventstore/head", "").want(t, 500, internal)
+	do(t, "POST", url+"/v1/eventstore/read", `{}`).want(t, 500, internal)
+	do(t, "POST", url+"/v1/eventstore/append", `{"events":[`+enrolled+`]}`).want(t, 500, internal)
 
 	// After that, only the last line can.
 	inner := memory.New()
 	if err := inner.Append(context.Background(), []collie.Event{{Type: "CourseDefined"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	read := do(t, "POST", serve(t, brokenStore{Store: inner, during: gone})+"/v1/events/read", `{}`)
+	read := do(t, "POST", serve(t, brokenStore{Store: inner, during: gone})+"/v1/eventstore/read", `{}`)
 	lines := strings.SplitAfter(read.body, "\n")
 	if read.status != 200 || len(lines) != 3 || !strings.HasPrefix(lines[0], `{"type":"CourseDefined","seq":1,`) || lines[1] != internal {
 		t.Errorf("read is %d\n%s", read.status, read.body)

@@ -54,10 +54,10 @@ func TestAppendRequest(t *testing.T) {
 	}
 
 	decoded := decode[appendRequest](t, encoded)
-	if got := decoded.events(); !reflect.DeepEqual(got, events) {
+	if got := decoded.toEvents(); !reflect.DeepEqual(got, events) {
 		t.Errorf("events came back as %+v, want %+v", got, events)
 	}
-	if got := decoded.condition(); !reflect.DeepEqual(got, condition) {
+	if got := decoded.toCondition(); !reflect.DeepEqual(got, condition) {
 		t.Errorf("condition came back as %+v, want %+v", got, condition)
 	}
 }
@@ -67,7 +67,7 @@ func TestAppendRequest_WithoutCondition(t *testing.T) {
 	if want := `{"events":[{"type":"CourseDefined"}]}` + "\n"; encoded != want {
 		t.Errorf("request is\n%swant\n%s", encoded, want)
 	}
-	if condition := decode[appendRequest](t, encoded).condition(); condition != nil {
+	if condition := decode[appendRequest](t, encoded).toCondition(); condition != nil {
 		t.Errorf("condition came back as %+v, want none", condition)
 	}
 }
@@ -80,7 +80,7 @@ func TestReadRequest(t *testing.T) {
 	if encoded != want {
 		t.Errorf("request is\n%swant\n%s", encoded, want)
 	}
-	if got := decode[readRequest](t, encoded).query(); !reflect.DeepEqual(got, query) {
+	if got := decode[readRequest](t, encoded).toQuery(); !reflect.DeepEqual(got, query) {
 		t.Errorf("query came back as %+v, want %+v", got, query)
 	}
 
@@ -107,14 +107,14 @@ func TestReadLine(t *testing.T) {
 	if encoded != want {
 		t.Errorf("line is\n%swant\n%s", encoded, want)
 	}
-	if got := decode[readLine](t, encoded).sequenced(); !reflect.DeepEqual(got, event) {
+	if got := decode[readLine](t, encoded).toSequencedEvent(); !reflect.DeepEqual(got, event) {
 		t.Errorf("event came back as %+v, want %+v", got, event)
 	}
 
 	if encoded := encode(t, readLine{End: true}); encoded != `{"end":true}`+"\n" {
 		t.Errorf("the last line is %s", encoded)
 	}
-	failed := readLine{Error: &wireError{Code: "internal", Message: "the disk is gone"}}
+	failed := readLine{Error: &errorDTO{Code: "internal", Message: "the disk is gone"}}
 	if encoded := encode(t, failed); encoded != `{"error":{"code":"internal","message":"the disk is gone"}}`+"\n" {
 		t.Errorf("the last line of a failed read is %s", encoded)
 	}
@@ -129,13 +129,13 @@ func TestData(t *testing.T) {
 		[]byte(`null`),
 	}
 	for i, data := range payloads {
-		encoded := encode(t, newWireEvent(collie.Event{Type: "Payload", Data: data}))
-		if got := decode[wireEvent](t, encoded).event().Data; !bytes.Equal(got, data) || (got == nil) != (data == nil) {
+		encoded := encode(t, newEventDTO(collie.Event{Type: "Payload", Data: data}))
+		if got := decode[eventDTO](t, encoded).toEvent().Data; !bytes.Equal(got, data) || (got == nil) != (data == nil) {
 			t.Errorf("payload %d came back as %q, want %q", i, got, data)
 		}
 	}
 
-	encoded := encode(t, newWireEvent(collie.Event{Type: "Payload", Data: payloads[0]}))
+	encoded := encode(t, newEventDTO(collie.Event{Type: "Payload", Data: payloads[0]}))
 	if want := `{"type":"Payload","data":{"name":"<alice> & bob","note":"line one\nline two"}}` + "\n"; encoded != want {
 		t.Errorf("event is\n%swant\n%s", encoded, want)
 	}

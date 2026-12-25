@@ -8,9 +8,9 @@ import (
 	"github.com/DenBeke/collie"
 )
 
-// wireEvent is an event as it is appended. The field names follow the lines of
+// eventDTO is an event as it is appended. The field names follow the lines of
 // the file store.
-type wireEvent struct {
+type eventDTO struct {
 	// Type is left out when empty only so that the last line of a read, which is
 	// no event, does not carry one.
 	Type string       `json:"type,omitempty"`
@@ -25,8 +25,8 @@ type wireEvent struct {
 	Metadata   map[string]string `json:"metadata,omitempty"`
 }
 
-func newWireEvent(e collie.Event) wireEvent {
-	w := wireEvent{
+func newEventDTO(e collie.Event) eventDTO {
+	dto := eventDTO{
 		Type:     e.Type,
 		Tags:     e.Tags,
 		Actor:    e.Actor,
@@ -34,46 +34,46 @@ func newWireEvent(e collie.Event) wireEvent {
 		Metadata: e.Metadata,
 	}
 	if isCompactJSON(e.Data) {
-		w.Data = e.Data
+		dto.Data = e.Data
 	} else {
-		w.DataBase64 = e.Data
+		dto.DataBase64 = e.Data
 	}
-	return w
+	return dto
 }
 
-func (w wireEvent) event() collie.Event {
-	data := []byte(w.Data)
-	if w.DataBase64 != nil {
-		data = w.DataBase64
+func (dto eventDTO) toEvent() collie.Event {
+	data := []byte(dto.Data)
+	if dto.DataBase64 != nil {
+		data = dto.DataBase64
 	}
 	return collie.Event{
-		Type:     w.Type,
+		Type:     dto.Type,
 		Data:     data,
-		Tags:     w.Tags,
-		Actor:    w.Actor,
-		Cause:    w.Cause,
-		Metadata: w.Metadata,
+		Tags:     dto.Tags,
+		Actor:    dto.Actor,
+		Cause:    dto.Cause,
+		Metadata: dto.Metadata,
 	}
 }
 
-// wireQueryItem is a collie.QueryItem: the same fields, named for the wire.
-type wireQueryItem struct {
+// queryItemDTO is a collie.QueryItem: the same fields, named for the wire.
+type queryItemDTO struct {
 	Types []string     `json:"types,omitempty"`
 	Tags  []collie.Tag `json:"tags,omitempty"`
 }
 
-func newWireQuery(query collie.Query) []wireQueryItem {
+func newQueryDTO(query collie.Query) []queryItemDTO {
 	if query == nil {
 		return nil
 	}
-	items := make([]wireQueryItem, len(query))
+	items := make([]queryItemDTO, len(query))
 	for i, item := range query {
-		items[i] = wireQueryItem(item)
+		items[i] = queryItemDTO(item)
 	}
 	return items
 }
 
-func queryOf(items []wireQueryItem) collie.Query {
+func toQuery(items []queryItemDTO) collie.Query {
 	if items == nil {
 		return nil
 	}
@@ -84,89 +84,89 @@ func queryOf(items []wireQueryItem) collie.Query {
 	return query
 }
 
-// wireCondition is a collie.AppendCondition.
-type wireCondition struct {
-	Query []wireQueryItem `json:"query"`
-	After uint64          `json:"after"`
+// conditionDTO is a collie.AppendCondition.
+type conditionDTO struct {
+	Query []queryItemDTO `json:"query"`
+	After uint64         `json:"after"`
 }
 
-// appendRequest is the body of POST /v1/events/append. Without a condition
+// appendRequest is the body of POST /v1/eventstore/append. Without a condition
 // the append is unconditional.
 type appendRequest struct {
-	Events    []wireEvent    `json:"events"`
-	Condition *wireCondition `json:"condition,omitempty"`
+	Events    []eventDTO    `json:"events"`
+	Condition *conditionDTO `json:"condition,omitempty"`
 }
 
 func newAppendRequest(events []collie.Event, condition *collie.AppendCondition) appendRequest {
-	request := appendRequest{Events: make([]wireEvent, len(events))}
+	request := appendRequest{Events: make([]eventDTO, len(events))}
 	for i, e := range events {
-		request.Events[i] = newWireEvent(e)
+		request.Events[i] = newEventDTO(e)
 	}
 	if condition != nil {
-		request.Condition = &wireCondition{Query: newWireQuery(condition.Query), After: condition.After}
+		request.Condition = &conditionDTO{Query: newQueryDTO(condition.Query), After: condition.After}
 	}
 	return request
 }
 
-func (r appendRequest) events() []collie.Event {
+func (r appendRequest) toEvents() []collie.Event {
 	events := make([]collie.Event, len(r.Events))
-	for i, w := range r.Events {
-		events[i] = w.event()
+	for i, dto := range r.Events {
+		events[i] = dto.toEvent()
 	}
 	return events
 }
 
-func (r appendRequest) condition() *collie.AppendCondition {
+func (r appendRequest) toCondition() *collie.AppendCondition {
 	if r.Condition == nil {
 		return nil
 	}
-	return &collie.AppendCondition{Query: queryOf(r.Condition.Query), After: r.Condition.After}
+	return &collie.AppendCondition{Query: toQuery(r.Condition.Query), After: r.Condition.After}
 }
 
-// readRequest is the body of POST /v1/events/read. Without a query every
+// readRequest is the body of POST /v1/eventstore/read. Without a query every
 // event matches.
 type readRequest struct {
-	Query []wireQueryItem `json:"query,omitempty"`
-	After uint64          `json:"after,omitempty"`
+	Query []queryItemDTO `json:"query,omitempty"`
+	After uint64         `json:"after,omitempty"`
 }
 
 func newReadRequest(query collie.Query, after uint64) readRequest {
-	return readRequest{Query: newWireQuery(query), After: after}
+	return readRequest{Query: newQueryDTO(query), After: after}
 }
 
-func (r readRequest) query() collie.Query {
-	return queryOf(r.Query)
+func (r readRequest) toQuery() collie.Query {
+	return toQuery(r.Query)
 }
 
-// readLine is one line of the response to POST /v1/events/read. Every line
+// readLine is one line of the response to POST /v1/eventstore/read. Every line
 // but the last is an event. The last line has End set when the read is
 // complete, or Error when it failed after the response had started. A response
 // that stops without such a line was cut off.
 type readLine struct {
-	wireEvent
-	Seq        uint64     `json:"seq,omitempty"`
-	RecordedAt time.Time  `json:"recorded_at,omitzero"`
-	End        bool       `json:"end,omitempty"`
-	Error      *wireError `json:"error,omitempty"`
+	eventDTO
+	Seq        uint64    `json:"seq,omitempty"`
+	RecordedAt time.Time `json:"recorded_at,omitzero"`
+	End        bool      `json:"end,omitempty"`
+	Error      *errorDTO `json:"error,omitempty"`
 }
 
 func newEventLine(e collie.SequencedEvent) readLine {
 	return readLine{
-		wireEvent:  newWireEvent(e.Event),
+		eventDTO:   newEventDTO(e.Event),
 		Seq:        e.SequenceNumber,
 		RecordedAt: e.RecordedAt,
 	}
 }
 
-func (l readLine) sequenced() collie.SequencedEvent {
+func (l readLine) toSequencedEvent() collie.SequencedEvent {
 	return collie.SequencedEvent{
-		Event:          l.event(),
+		Event:          l.toEvent(),
 		SequenceNumber: l.Seq,
 		RecordedAt:     l.RecordedAt,
 	}
 }
 
-// headResponse is the body of the response to GET /v1/events/head.
+// headResponse is the body of the response to GET /v1/eventstore/head.
 type headResponse struct {
 	Head uint64 `json:"head"`
 }
