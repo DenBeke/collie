@@ -1,17 +1,8 @@
-// Package httpstore puts an event store behind HTTP: a handler that serves any
-// collie.Store, and a client that is a collie.Store itself.
-//
-// This file holds the JSON that goes over the wire, and nothing else: one type
-// per request and response body, and the conversions to and from the collie
-// types. The JSON is the protocol, so a client and a server of different
-// versions meet here. Rename a field in collie and nothing changes on the wire;
-// rename one in this file and it does.
 package httpstore
 
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"time"
 
 	"github.com/DenBeke/collie"
@@ -99,8 +90,8 @@ type wireCondition struct {
 	After uint64          `json:"after"`
 }
 
-// appendRequest is the body of POST /v1/append. Without a condition the append
-// is unconditional.
+// appendRequest is the body of POST /v1/events/append. Without a condition
+// the append is unconditional.
 type appendRequest struct {
 	Events    []wireEvent    `json:"events"`
 	Condition *wireCondition `json:"condition,omitempty"`
@@ -132,8 +123,8 @@ func (r appendRequest) condition() *collie.AppendCondition {
 	return &collie.AppendCondition{Query: queryOf(r.Condition.Query), After: r.Condition.After}
 }
 
-// readRequest is the body of POST /v1/read. Without a query every event
-// matches.
+// readRequest is the body of POST /v1/events/read. Without a query every
+// event matches.
 type readRequest struct {
 	Query []wireQueryItem `json:"query,omitempty"`
 	After uint64          `json:"after,omitempty"`
@@ -147,10 +138,10 @@ func (r readRequest) query() collie.Query {
 	return queryOf(r.Query)
 }
 
-// readLine is one line of the response to POST /v1/read. Every line but the
-// last is an event. The last line has End set when the read is complete, or
-// Error when it failed after the response had started. A response that stops
-// without such a line was cut off.
+// readLine is one line of the response to POST /v1/events/read. Every line
+// but the last is an event. The last line has End set when the read is
+// complete, or Error when it failed after the response had started. A response
+// that stops without such a line was cut off.
 type readLine struct {
 	wireEvent
 	Seq        uint64     `json:"seq,omitempty"`
@@ -175,30 +166,9 @@ func (l readLine) sequenced() collie.SequencedEvent {
 	}
 }
 
-// wireError is an error from the server. Code is for the client to act on,
-// Message for a person to read.
-type wireError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-// errorResponse is the body of every response that is not a success.
-type errorResponse struct {
-	Error wireError `json:"error"`
-}
-
-// headResponse is the body of the response to GET /v1/head.
+// headResponse is the body of the response to GET /v1/events/head.
 type headResponse struct {
 	Head uint64 `json:"head"`
-}
-
-// newEncoder returns an encoder that writes each value on a line of its own
-// and leaves <, > and & as they are. The default would escape them inside an
-// event's Data too, and the data would not arrive byte for byte.
-func newEncoder(w io.Writer) *json.Encoder {
-	encoder := json.NewEncoder(w)
-	encoder.SetEscapeHTML(false)
-	return encoder
 }
 
 // isCompactJSON reports whether data is JSON without insignificant whitespace:
