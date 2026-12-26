@@ -137,6 +137,34 @@ func TestToken_Refused(t *testing.T) {
 	}
 }
 
+// The health check is for a gateway or a hosting platform, which has no
+// token. It answers without one, while the API next to it does not.
+func TestHealth_NeedsNoToken(t *testing.T) {
+	serverURL := startWithAuth(t)
+
+	response, err := http.Get(serverURL + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"status":"ok"}` {
+		t.Errorf("GET /health answered %d %s", response.StatusCode, body)
+	}
+
+	response, err = http.Get(serverURL + "/v1/eventstore/head")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /v1/eventstore/head without a token answered %d, want 401", response.StatusCode)
+	}
+}
+
 func TestToken_NoEndpointWithoutAuth(t *testing.T) {
 	s, err := server.New(server.Config{DatabaseURL: "memory:", Auth: server.AuthConfig{Disabled: true}})
 	if err != nil {

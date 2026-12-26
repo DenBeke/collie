@@ -17,6 +17,9 @@
 // A client first gets a token from POST /oauth2/token with its ID and secret,
 // and then sends that token with every request to the API. The secret travels
 // to the token endpoint, so put the server behind TLS.
+//
+// GET /health needs no token. It answers 200 when the server can reach its
+// data and 503 when it cannot, for a gateway or a hosting platform.
 package main
 
 import (

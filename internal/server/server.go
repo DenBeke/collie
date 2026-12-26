@@ -49,6 +49,10 @@ func New(config Config) (*Server, error) {
 	e := echo.New()
 	e.Use(middleware.Recover(), middleware.RequestLogger())
 
+	// The health check has to work without a token: it is called by a gateway
+	// or a hosting platform, not by a client.
+	e.GET("/health", func(c *echo.Context) error { return handleHealth(c, events) })
+
 	// Everything under /v1 is the API. With authentication on, it is only
 	// reachable with a token, and /oauth2/token is where a client gets one.
 	api := e.Group("/v1")
@@ -84,6 +88,27 @@ func (s *Server) Run(ctx context.Context) error {
 // Close releases the backend. Call it after Run has returned.
 func (s *Server) Close() error {
 	return s.closeBackend()
+}
+
+// healthResponse is the body of the health check.
+type healthResponse struct {
+	Status string `json:"status"`
+}
+
+// handleHealth is the HTTP endpoint that says whether the server works: GET
+// /health. It asks the store for the head of the log, so it only answers 200
+// when the store behind the server answers too. For PostgreSQL that is one
+// small query.
+//
+// The answer does not say what went wrong, and it does not give the head:
+// everyone can call this endpoint. The reason is in the server's log.
+func handleHealth(c *echo.Context, events collie.Store) error {
+	_, _, err := events.Read(c.Request().Context(), nil, 0)
+	if err != nil {
+		slog.Error("the health check failed", "error", err)
+		return c.JSON(http.StatusServiceUnavailable, healthResponse{Status: "unavailable"})
+	}
+	return c.JSON(http.StatusOK, healthResponse{Status: "ok"})
 }
 
 // openEventStore opens the event store of the backend that DatabaseURL names.
