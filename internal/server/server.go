@@ -121,7 +121,7 @@ func openEventStore(config Config) (collie.Store, func() error, error) {
 
 	switch database.backend {
 	case backendPostgres:
-		return openPostgresEventStore(database.postgresURL)
+		return openPostgresEventStore(database.postgresURL, config.DatabaseMaxConnections)
 
 	case backendFile:
 		store, err := filestore.Open(database.filePath)
@@ -138,7 +138,7 @@ func openEventStore(config Config) (collie.Store, func() error, error) {
 
 // openPostgresEventStore connects to the database, creates the tables the
 // event store needs if they are not there yet, and returns the store.
-func openPostgresEventStore(databaseURL string) (collie.Store, func() error, error) {
+func openPostgresEventStore(databaseURL string, maxConnections int) (collie.Store, func() error, error) {
 	db, err := gorm.Open(gormpostgres.Open(databaseURL), &gorm.Config{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not connect to the database: %w", err)
@@ -147,6 +147,12 @@ func openPostgresEventStore(databaseURL string) (collie.Store, func() error, err
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not connect to the database: %w", err)
 	}
+	// Without a limit Go opens a connection for every request that needs one,
+	// and a busy server would use up all the connections the database allows.
+	// Idle connections are kept up to the same number, so a busy server does
+	// not keep closing and reopening them.
+	connections.SetMaxOpenConns(maxConnections)
+	connections.SetMaxIdleConns(maxConnections)
 
 	// Migrate before the real store exists. The real store starts a flusher
 	// right away, and on a new database that flusher would fail once, and log

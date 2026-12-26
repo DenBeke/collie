@@ -2,11 +2,12 @@
 //
 // It is configured with environment variables:
 //
-//	SERVER_ADDRESS     where to listen, default :8080
-//	DATABASE_URL       where the data is kept, see below
-//	AUTH_CLIENTS       who may use the server: "billing:secret1,reports:secret2"
-//	AUTH_TOKEN_SECRET  the key tokens are signed with: openssl rand -hex 32
-//	AUTH_DISABLED      "true" to run without authentication, for local use
+//	SERVER_ADDRESS            where to listen, default :8080
+//	DATABASE_URL              where the data is kept, see below
+//	DATABASE_MAX_CONNECTIONS  most connections to PostgreSQL, default 10
+//	AUTH_CLIENTS              who may use the server: "billing:secret1,reports:secret2"
+//	AUTH_TOKEN_SECRET         the key tokens are signed with: openssl rand -hex 32
+//	AUTH_DISABLED             "true" to run without authentication, for local use
 //
 // The part of DATABASE_URL before the colon picks the backend:
 //

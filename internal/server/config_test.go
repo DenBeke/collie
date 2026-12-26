@@ -21,17 +21,32 @@ func TestConfigFromEnv(t *testing.T) {
 		{
 			name: "postgres",
 			env:  map[string]string{"DATABASE_URL": "postgres://collie:secret@localhost/collie"},
-			want: server.Config{Address: ":8080", DatabaseURL: "postgres://collie:secret@localhost/collie", Auth: withoutAuth},
+			want: server.Config{Address: ":8080", DatabaseURL: "postgres://collie:secret@localhost/collie", DatabaseMaxConnections: 10, Auth: withoutAuth},
 		},
 		{
 			name: "file, and another address",
 			env:  map[string]string{"DATABASE_URL": "file:events.ndjson", "SERVER_ADDRESS": ":9000"},
-			want: server.Config{Address: ":9000", DatabaseURL: "file:events.ndjson", Auth: withoutAuth},
+			want: server.Config{Address: ":9000", DatabaseURL: "file:events.ndjson", DatabaseMaxConnections: 10, Auth: withoutAuth},
 		},
 		{
 			name: "memory",
 			env:  map[string]string{"DATABASE_URL": "memory:"},
-			want: server.Config{Address: ":8080", DatabaseURL: "memory:", Auth: withoutAuth},
+			want: server.Config{Address: ":8080", DatabaseURL: "memory:", DatabaseMaxConnections: 10, Auth: withoutAuth},
+		},
+		{
+			name: "postgres, with fewer connections",
+			env:  map[string]string{"DATABASE_URL": "postgres://collie:secret@localhost/collie", "DATABASE_MAX_CONNECTIONS": "4"},
+			want: server.Config{Address: ":8080", DatabaseURL: "postgres://collie:secret@localhost/collie", DatabaseMaxConnections: 4, Auth: withoutAuth},
+		},
+		{
+			name:      "postgres, with too few connections",
+			env:       map[string]string{"DATABASE_URL": "postgres://collie:secret@localhost/collie", "DATABASE_MAX_CONNECTIONS": "1"},
+			wantError: "DATABASE_MAX_CONNECTIONS is 1, and it must be at least 2",
+		},
+		{
+			name: "memory does not care about connections",
+			env:  map[string]string{"DATABASE_URL": "memory:", "DATABASE_MAX_CONNECTIONS": "0"},
+			want: server.Config{Address: ":8080", DatabaseURL: "memory:", DatabaseMaxConnections: 0, Auth: withoutAuth},
 		},
 		{name: "nothing set", env: nil, wantError: "DATABASE_URL is not set"},
 		{name: "no scheme", env: map[string]string{"DATABASE_URL": "events.ndjson"}, wantError: "has no scheme"},
@@ -45,6 +60,7 @@ func TestConfigFromEnv(t *testing.T) {
 			// has set.
 			t.Setenv("SERVER_ADDRESS", "")
 			t.Setenv("DATABASE_URL", "")
+			t.Setenv("DATABASE_MAX_CONNECTIONS", "")
 			t.Setenv("AUTH_DISABLED", "true")
 			for name, value := range test.env {
 				t.Setenv(name, value)

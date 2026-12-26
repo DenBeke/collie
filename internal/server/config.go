@@ -24,6 +24,10 @@ type Config struct {
 	//	memory:                                  in memory, gone when the server stops
 	DatabaseURL string `env:"DATABASE_URL"`
 
+	// DatabaseMaxConnections is the most connections the server opens to
+	// PostgreSQL at the same time.
+	DatabaseMaxConnections int `env:"DATABASE_MAX_CONNECTIONS" envDefault:"10"`
+
 	// Auth says which clients may use the server. See AuthConfig.
 	Auth AuthConfig `envPrefix:"AUTH_"`
 }
@@ -37,11 +41,20 @@ func ConfigFromEnv() (Config, error) {
 	return config, config.validate()
 }
 
-// validate checks that DATABASE_URL names a backend the server knows, and
-// that authentication is set up or switched off on purpose.
+// minDatabaseConnections is the fewest connections the PostgreSQL backend
+// works with: one that the store keeps for itself, and one for requests.
+const minDatabaseConnections = 2
+
+// validate checks that DATABASE_URL names a backend the server knows, that
+// PostgreSQL gets enough connections, and that authentication is set up or
+// switched off on purpose.
 func (c Config) validate() error {
-	if _, err := parseDatabaseURL(c.DatabaseURL); err != nil {
+	database, err := parseDatabaseURL(c.DatabaseURL)
+	if err != nil {
 		return err
+	}
+	if database.backend == backendPostgres && c.DatabaseMaxConnections < minDatabaseConnections {
+		return fmt.Errorf("DATABASE_MAX_CONNECTIONS is %d, and it must be at least %d", c.DatabaseMaxConnections, minDatabaseConnections)
 	}
 	return c.Auth.validate()
 }
