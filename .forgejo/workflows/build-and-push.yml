@@ -1,0 +1,69 @@
+name: Build and Push Docker Image
+
+# Builds the collie server (cmd/collieserver) as a container image and pushes
+# it to the registry.
+#
+# It needs two secrets:
+#
+#   REGISTRY_URL    where images go, as host/owner: no "https://" in front and
+#                   no slash at the end
+#   REGISTRY_TOKEN  a token that may write packages there
+
+on:
+  push:
+    # Only this branch for now. When the server is on main, this becomes [main].
+    branches: [httpstore]
+
+env:
+  IMAGE_NAME: collieserver
+
+jobs:
+  build-and-push:
+    runs-on: docker
+    # The actions need node, and the Docker install script needs a Debian that
+    # is still supported, which the runner's default image is not.
+    container: node:20-bookworm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Docker
+        run: |
+          curl -fsSL https://get.docker.com -o get-docker.sh
+          sh ./get-docker.sh
+
+      - name: Log in to Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.REGISTRY_URL }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.REGISTRY_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.REGISTRY_URL }}/${{ env.IMAGE_NAME }}
+          tags: |
+            # A tag that moves with the branch: httpstore
+            type=ref,event=branch
+            # A tag per build that sorts by time, for image automation on the
+            # cluster: httpstore-<UTC timestamp>-<short sha>
+            type=raw,value={{branch}}-{{date 'YYYYMMDDHHmmss'}}-{{sha}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          sbom: false

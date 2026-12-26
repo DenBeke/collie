@@ -1,0 +1,4 @@
+# Not needed to build the server, and .git is large.
+.git
+.forgejo
+docs
