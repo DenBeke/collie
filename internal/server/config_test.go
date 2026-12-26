@@ -1,11 +1,14 @@
 package server_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/DenBeke/collie/internal/server"
 )
+
+var withoutAuth = server.AuthConfig{Disabled: true}
 
 func TestConfigFromEnv(t *testing.T) {
 	tests := []struct {
@@ -18,17 +21,17 @@ func TestConfigFromEnv(t *testing.T) {
 		{
 			name: "postgres",
 			env:  map[string]string{"DATABASE_URL": "postgres://collie:secret@localhost/collie"},
-			want: server.Config{Address: "127.0.0.1:8080", DatabaseURL: "postgres://collie:secret@localhost/collie"},
+			want: server.Config{Address: ":8080", DatabaseURL: "postgres://collie:secret@localhost/collie", Auth: withoutAuth},
 		},
 		{
 			name: "file, and another address",
 			env:  map[string]string{"DATABASE_URL": "file:events.ndjson", "SERVER_ADDRESS": ":9000"},
-			want: server.Config{Address: ":9000", DatabaseURL: "file:events.ndjson"},
+			want: server.Config{Address: ":9000", DatabaseURL: "file:events.ndjson", Auth: withoutAuth},
 		},
 		{
 			name: "memory",
 			env:  map[string]string{"DATABASE_URL": "memory:"},
-			want: server.Config{Address: "127.0.0.1:8080", DatabaseURL: "memory:"},
+			want: server.Config{Address: ":8080", DatabaseURL: "memory:", Auth: withoutAuth},
 		},
 		{name: "nothing set", env: nil, wantError: "DATABASE_URL is not set"},
 		{name: "no scheme", env: map[string]string{"DATABASE_URL": "events.ndjson"}, wantError: "has no scheme"},
@@ -42,6 +45,7 @@ func TestConfigFromEnv(t *testing.T) {
 			// has set.
 			t.Setenv("SERVER_ADDRESS", "")
 			t.Setenv("DATABASE_URL", "")
+			t.Setenv("AUTH_DISABLED", "true")
 			for name, value := range test.env {
 				t.Setenv(name, value)
 			}
@@ -56,7 +60,7 @@ func TestConfigFromEnv(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if config != test.want {
+			if !reflect.DeepEqual(config, test.want) {
 				t.Errorf("config is %+v, want %+v", config, test.want)
 			}
 		})
@@ -65,6 +69,7 @@ func TestConfigFromEnv(t *testing.T) {
 
 // A mistyped PostgreSQL URL still holds the password, and the error is logged.
 func TestConfigFromEnv_ErrorHidesTheURL(t *testing.T) {
+	t.Setenv("AUTH_DISABLED", "true")
 	t.Setenv("DATABASE_URL", "postgre://collie:secret@localhost/collie")
 	_, err := server.ConfigFromEnv()
 	if err == nil || strings.Contains(err.Error(), "secret") {

@@ -3,13 +3,14 @@
 //
 // It only assembles parts that live elsewhere. The protocol is in
 // backend/httpstore and the storage is in a backend package. What belongs
-// here is the configuration, the routes and, later, authentication.
+// here is the configuration, the routes and authentication.
 package server
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
@@ -37,6 +38,9 @@ type Server struct {
 // New opens the backend and sets up the routes. It does not listen yet: that
 // is what Run does.
 func New(config Config) (*Server, error) {
+	if err := config.validate(); err != nil {
+		return nil, err
+	}
 	events, closeBackend, err := openEventStore(config)
 	if err != nil {
 		return nil, err
@@ -44,7 +48,22 @@ func New(config Config) (*Server, error) {
 
 	e := echo.New()
 	e.Use(middleware.Recover(), middleware.RequestLogger())
-	e.Any("/v1/eventstore/*", echo.WrapHandler(httpstore.NewEventStoreHandler(events)))
+
+	// Everything under /v1 is the API. With authentication on, it is only
+	// reachable with a token, and /oauth2/token is where a client gets one.
+	api := e.Group("/v1")
+	if config.Auth.Disabled {
+		slog.Warn("authentication is disabled: everyone who can reach this server can read and append everything")
+	} else {
+		authenticator := newAuthenticator(config.Auth)
+		requireToken, err := authenticator.requireTokenMiddleware()
+		if err != nil {
+			return nil, errors.Join(fmt.Errorf("could not set up authentication: %w", err), closeBackend())
+		}
+		e.POST("/oauth2/token", authenticator.handleIssueToken)
+		api.Use(requireToken)
+	}
+	api.Any("/eventstore/*", echo.WrapHandler(httpstore.NewEventStoreHandler(events)))
 
 	return &Server{config: config, echo: e, closeBackend: closeBackend}, nil
 }

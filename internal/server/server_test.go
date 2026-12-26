@@ -15,7 +15,7 @@ import (
 // a client for it and a function that stops it.
 func start(t *testing.T, databaseURL string) (*httpstore.EventStoreClient, func()) {
 	t.Helper()
-	s, err := server.New(server.Config{DatabaseURL: databaseURL})
+	s, err := server.New(server.Config{DatabaseURL: databaseURL, Auth: server.AuthConfig{Disabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,8 +2,11 @@
 //
 // It is configured with environment variables:
 //
-//	SERVER_ADDRESS  where to listen, default 127.0.0.1:8080
-//	DATABASE_URL    where the data is kept, see below
+//	SERVER_ADDRESS     where to listen, default :8080
+//	DATABASE_URL       where the data is kept, see below
+//	AUTH_CLIENTS       who may use the server: "billing:secret1,reports:secret2"
+//	AUTH_TOKEN_SECRET  the key tokens are signed with: openssl rand -hex 32
+//	AUTH_DISABLED      "true" to run without authentication, for local use
 //
 // The part of DATABASE_URL before the colon picks the backend:
 //
@@ -11,7 +14,9 @@
 //	DATABASE_URL=file:events.ndjson                       one local file
 //	DATABASE_URL=memory:                                  in memory, for tests
 //
-// It has no authentication yet, so by default it only listens on this machine.
+// A client first gets a token from POST /oauth2/token with its ID and secret,
+// and then sends that token with every request to the API. The secret travels
+// to the token endpoint, so put the server behind TLS.
 package main
 
 import (

@@ -11,10 +11,9 @@ import (
 // Config is everything the server needs to know to start. ConfigFromEnv reads
 // it from environment variables.
 type Config struct {
-	// Address is where the server listens. The default only accepts
-	// connections from this machine, because the server has no authentication
-	// yet. Set it to ":8080" to listen on every interface.
-	Address string `env:"SERVER_ADDRESS" envDefault:"127.0.0.1:8080"`
+	// Address is where the server listens, for example ":8080" for port 8080
+	// on every network interface, or "127.0.0.1:8080" for this machine only.
+	Address string `env:"SERVER_ADDRESS" envDefault:":8080"`
 
 	// DatabaseURL says where the data is kept. The part before the colon picks
 	// the backend:
@@ -24,19 +23,27 @@ type Config struct {
 	//	file:///var/lib/collie/events.ndjson     the same, with an absolute path
 	//	memory:                                  in memory, gone when the server stops
 	DatabaseURL string `env:"DATABASE_URL"`
+
+	// Auth says which clients may use the server. See AuthConfig.
+	Auth AuthConfig `envPrefix:"AUTH_"`
 }
 
-// ConfigFromEnv loads the config from environment variables and checks that
-// DATABASE_URL names a backend the server knows.
+// ConfigFromEnv loads the config from environment variables and checks it.
 func ConfigFromEnv() (Config, error) {
 	config, err := env.ParseAs[Config]()
 	if err != nil {
 		return config, err
 	}
-	if _, err := parseDatabaseURL(config.DatabaseURL); err != nil {
-		return config, err
+	return config, config.validate()
+}
+
+// validate checks that DATABASE_URL names a backend the server knows, and
+// that authentication is set up or switched off on purpose.
+func (c Config) validate() error {
+	if _, err := parseDatabaseURL(c.DatabaseURL); err != nil {
+		return err
 	}
-	return config, nil
+	return c.Auth.validate()
 }
 
 // The backends a DATABASE_URL can name.
